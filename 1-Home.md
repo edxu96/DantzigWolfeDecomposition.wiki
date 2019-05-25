@@ -7,12 +7,15 @@ DW-decomp is composed of two parts:
 1. Dantzig-Wolfe Reformulation
 2. Dantzig-Wolfe Column Generation
 
+Because there are usually too many variables in Dantzig Wolfe relaxation, it is usually solved using column generation.
 
 # 2,  What can It do Right Now ?
 
 - [x] Relaxed Mixed Integer Linear Programming Problems (Reformulation)
 - [ ] Bounded Mixed Integer Linear Programming (with Extreme Points)
 - [ ] Unbounded Mixed Integer Linear Programming (with Extreme Rays)
+
+The DW-Decomp must be combined with an efficient branch-and-cut algorithm to solve a MILP.
 
 # 3,  Test
 
