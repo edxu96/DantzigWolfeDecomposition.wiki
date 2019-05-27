@@ -11,29 +11,38 @@ mutable struct ModelSub
     mat_d
     vec_q
     vec_x
+    vecSense
 end
 ```
 
 Function `setModelSub` then is used to generate all the needed sub-problems:
 
 ```Julia
-function setModelSub(num_sub, num_border, vec_c, mat_a, vec_b)
-    vecModelSub = Vector{ModelSub}(undef, num_sub)
-    for k = 1: num_sub
+function setModelSub(mat_a, vec_b, vec_c, vecSense, indexMas, blocks, indexSub, gurobi_env, whiSolver)
+    numSub = length(blocks)
+    vecModelSub = Vector{ModelSub}(undef, numSub)
+    if whiSolver == 1
+        modWhiSolver = Model(solver = GurobiSolver(OutputFlag = 0, gurobi_env))
+    elseif whiSolver == 2
+        modWhiSolver = Model(solver = CplexSolver(CPX_PARAM_SCRIND=0))
+    else
+        modWhiSolver = Model(solver = GLPKSolverLP())
+    end
+    for k = 1:numSub
         vecModelSub[k] = ModelSub(
-            Model(solver = GurobiSolver(OutputFlag = 0, gurobi_env)),
-            mat_a[1: num_border, index_sub[k]],                           # mat_e
-            vec_c[index_sub[k]],                                          # vec_l
-            hcat(mat_a[(num_border + k), index_sub[k]])',                 # mat_d
-            vec_b[(num_border + k), 1],                                   # vec_q
-            0                                                             # vec_x
+            modWhiSolver,                                                 # mod
+            deepcopy(mat_a[collect(indexMas), indexSub[k]]),              # mat_e
+            deepcopy(vec_c[indexSub[k]]),                                 # vec_l
+            deepcopy(mat_a[blocks[k], indexSub[k]]),                      # mat_d
+            deepcopy(vec_b[blocks[k]]),                                   # vec_q
+            0,                                                            # vec_x
+            deepcopy(vecSense[blocks[k]])                                 # vecSense
             )
     end
-    # Branch
-    vecModelSub = setBranch(vecModelSub, 1, 2)
-    #
-    for k = 1: num_sub
-        vecModelSub[k].vec_x = setVariableSub(vecModelSub[k].mod, vecModelSub[k].mat_d, vecModelSub[k].vec_q)
+    # vecModelSub = setBranch(vecModelSub, 1, 2)
+    for k = 1:numSub
+        vecModelSub[k].vec_x = setVariableSub(vecModelSub[k].mod, vecModelSub[k].mat_d, vecModelSub[k].vec_q,
+            vecModelSub[k].vecSense)
     end
     return vecModelSub
 end
@@ -42,26 +51,31 @@ end
 # 2,  How to Use
 
 ```Julia
-vecModelSub = setModelSub(num_sub, num_border, vec_c, mat_a, vec_b)
+vecModelSub = setModelSub(mat_a, vec_b, vec_c, vecSenseAll, indexMas, blocks, indexSub, gurobi_env, whiSolver)
 ```
 
 Every iteration
 
 ```Julia
+## Dantzig Wolfe Column Generation
 costReduceBest = -1
-    for k = 1: num_sub
-        (costReduce, vec_x_result) = solveSub(vecModelSub[k], vec_pi, vec_kappa[k])
+for k = 1:numSub
+    (costReduce, vec_x_result) = solveSub(vecModelSub[k], vecPi, vecKappa[k])
+    if whePrint
         println("Reduced cost of $(k)-th sub model is $costReduce.")
-        if costReduce > costReduceBest
-            costReduceBest = costReduce
-        end
-        # remember to look for negative reduced cost if we are minimizing.
-        if costReduce > epsilon
-            lambdaNew = addColToMaster(mod_mas, vecModelSub[k], vec_x_result, vec_consRef, vec_consConvex[k])
-            push!(vec_lambda, lambdaNew)
-            push!(extremePoints, vec_x_result)
-            push!(extremePointForSub, k)
-            done = false
-        end
     end
+    if costReduce > costReduceBest
+        costReduceBest = costReduce
+    end
+    # remember to look for negative reduced cost if we are minimizing.
+    if costReduce > epsilon
+        (lambdaNew, objCoefNew) = addColToMas(modMas, vecModelSub[k], vec_x_result,
+            vecConsRef, vecConsConvex[k])
+        push!(vecLambda, lambdaNew)
+        push!(vecObjCoef, objCoefNew)
+        push!(extremePoints, vec_x_result)
+        push!(extremePointForSub, k)
+        wheDoneColGen = false
+    end
+end
 ```
